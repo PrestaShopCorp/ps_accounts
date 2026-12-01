@@ -534,4 +534,26 @@ class ConfigurationRepository
     {
         $this->configuration->set(ConfigurationKeys::PS_ACCOUNTS_CLOCK_OFFSET, (string) $offset);
     }
+
+    /**
+     * Unix timestamp of the last user token refresh forced to read an unverified email again
+     *
+     * @return int|null null when no refresh was ever forced
+     */
+    public function getEmailVerifiedRefreshedAt()
+    {
+        $timestamp = $this->configuration->get(ConfigurationKeys::PS_ACCOUNTS_EMAIL_VERIFIED_REFRESHED_AT);
+
+        return is_numeric($timestamp) ? (int) $timestamp : null;
+    }
+
+    /**
+     * @param int $timestamp
+     *
+     * @return void
+     */
+    public function updateEmailVerifiedRefreshedAt($timestamp)
+    {
+        $this->configuration->set(ConfigurationKeys::PS_ACCOUNTS_EMAIL_VERIFIED_REFRESHED_AT, (string) $timestamp);
+    }
 }

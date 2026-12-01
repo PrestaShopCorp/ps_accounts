@@ -56,18 +56,27 @@ class OwnerSession extends FirebaseSession implements SessionInterface
     protected $tokenExpirationLeeway;
 
     /**
+     * @var int
+     */
+    protected $emailVerifiedRefreshDelay;
+
+    /**
      * @param ConfigurationRepository $configurationRepository
      * @param \PrestaShop\Module\PsAccounts\Account\Session\ShopSession $shopSession
      * @param int $tokenExpirationLeeway tolerance in seconds when checking
      *                                   the local token expiration before deciding to refresh it
+     * @param int $emailVerifiedRefreshDelay minimum delay in seconds between two refreshes
+     *                                       forced to read an unverified email again (0: no delay)
      */
     public function __construct(
         ConfigurationRepository $configurationRepository,
         \PrestaShop\Module\PsAccounts\Account\Session\ShopSession $shopSession,
-        $tokenExpirationLeeway = 0
+        $tokenExpirationLeeway = 0,
+        $emailVerifiedRefreshDelay = 300
     ) {
         $this->configurationRepository = $configurationRepository;
         $this->tokenExpirationLeeway = (int) $tokenExpirationLeeway;
+        $this->emailVerifiedRefreshDelay = (int) $emailVerifiedRefreshDelay;
 
         parent::__construct($shopSession);
     }
@@ -199,6 +208,33 @@ class OwnerSession extends FirebaseSession implements SessionInterface
         }
 
         return parent::isEmailVerified();
+    }
+
+    /**
+     * An unverified email is read again from a new token at most once per delay, per shop
+     * (the configuration is per shop): each refresh calls accounts-api /tokens, which issues two Firebase tokens,
+     * and isEmailVerified() is called on every page by consumer modules (ACC-3755).
+     * The date is kept in configuration, not in memory, to hold across PHP requests; it expires by itself.
+     *
+     * @return bool
+     */
+    protected function isEmailVerifiedRefreshDue()
+    {
+        $refreshedAt = $this->configurationRepository->getEmailVerifiedRefreshedAt();
+        $now = time();
+
+        // a date in the future: the clock was set back since, don't wait for it to catch up
+        return null === $refreshedAt
+            || $now - $refreshedAt >= $this->emailVerifiedRefreshDelay
+            || $now < $refreshedAt;
+    }
+
+    /**
+     * @return void
+     */
+    protected function markEmailVerifiedRefresh()
+    {
+        $this->configurationRepository->updateEmailVerifiedRefreshedAt(time());
     }
 
     /**
