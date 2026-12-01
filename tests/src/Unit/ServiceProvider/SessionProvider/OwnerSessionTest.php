@@ -1,0 +1,101 @@
+<?php
+
+namespace PrestaShop\Module\PsAccounts\Tests\Unit\ServiceProvider\SessionProvider;
+
+use PrestaShop\Module\PsAccounts\Account\Session\Firebase\OwnerSession;
+use PrestaShop\Module\PsAccounts\ServiceContainer\PsAccountsContainer;
+use PrestaShop\Module\PsAccounts\Tests\TestCase;
+
+/**
+ * ACC-3755: the email verification refresh delay is read from the container parameter.
+ */
+class OwnerSessionTest extends TestCase
+{
+    /**
+     * @var string|null
+     */
+    private $configFile;
+
+    public function tear_down()
+    {
+        if (null !== $this->configFile && file_exists($this->configFile)) {
+            unlink($this->configFile);
+        }
+
+        parent::tear_down();
+    }
+
+    /**
+     * @test
+     */
+    public function itShouldShipEmailVerifiedRefreshDelayParameter()
+    {
+        $this->assertTrue($this->module->hasParameter('ps_accounts.email_verified_refresh_delay'));
+    }
+
+    /**
+     * @test
+     */
+    public function itShouldThrottleWithDelayFromContainerParameter()
+    {
+        $session = $this->getOwnerSessionFromContainer(['ps_accounts.email_verified_refresh_delay' => 42]);
+
+        $this->configurationRepository->updateEmailVerifiedRefreshedAt(time() - 41);
+        $this->assertFalse($this->isEmailVerifiedRefreshDue($session));
+
+        $this->configurationRepository->updateEmailVerifiedRefreshedAt(time() - 42);
+        $this->assertTrue($this->isEmailVerifiedRefreshDue($session));
+    }
+
+    /**
+     * @test
+     */
+    public function itShouldDefaultToFiveMinutesWithoutContainerParameter()
+    {
+        $session = $this->getOwnerSessionFromContainer([], ['ps_accounts.email_verified_refresh_delay']);
+
+        $this->configurationRepository->updateEmailVerifiedRefreshedAt(time() - 299);
+        $this->assertFalse($this->isEmailVerifiedRefreshDue($session));
+
+        $this->configurationRepository->updateEmailVerifiedRefreshedAt(time() - 300);
+        $this->assertTrue($this->isEmailVerifiedRefreshDue($session));
+    }
+
+    /**
+     * Resolve OwnerSession through the providers of a new module container, whose configuration
+     * is the module one with some parameters overridden or removed.
+     *
+     * @param array $parameters
+     * @param string[] $removedParameters
+     *
+     * @return OwnerSession
+     */
+    private function getOwnerSessionFromContainer(array $parameters, array $removedParameters = [])
+    {
+        $config = require $this->module->getLocalPath() . 'config.php';
+        foreach ($removedParameters as $name) {
+            unset($config[$name]);
+        }
+        $config = array_merge($config, $parameters);
+
+        $this->configFile = tempnam(sys_get_temp_dir(), 'ps_accounts_config_');
+        file_put_contents($this->configFile, '<?php return ' . var_export($config, true) . ';');
+
+        $container = (new PsAccountsContainer($this->configFile))->init();
+
+        return $container->get(OwnerSession::class);
+    }
+
+    /**
+     * @param OwnerSession $session
+     *
+     * @return bool
+     */
+    private function isEmailVerifiedRefreshDue(OwnerSession $session)
+    {
+        $method = new \ReflectionMethod($session, 'isEmailVerifiedRefreshDue');
+        $method->setAccessible(true);
+
+        return $method->invoke($session);
+    }
+}
