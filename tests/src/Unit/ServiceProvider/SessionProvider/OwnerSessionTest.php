@@ -30,7 +30,14 @@ class OwnerSessionTest extends TestCase
      */
     public function itShouldShipEmailVerifiedRefreshDelayParameter()
     {
-        $this->assertTrue($this->module->hasParameter('ps_accounts.email_verified_refresh_delay'));
+        // the shipped configuration files, not the installed config.php: a platform may provide
+        // its own (the PrestaShop 9 image copies its bundled module's config.php when it is missing)
+        foreach (['dist', 'prod', 'preprod', 'local', 'bulle'] as $env) {
+            $config = require $this->module->getLocalPath() . 'config.' . $env . '.php';
+
+            $this->assertArrayHasKey('ps_accounts.email_verified_refresh_delay', $config, 'config.' . $env . '.php');
+            $this->assertTrue(is_int($config['ps_accounts.email_verified_refresh_delay']), 'config.' . $env . '.php');
+        }
     }
 
     /**
