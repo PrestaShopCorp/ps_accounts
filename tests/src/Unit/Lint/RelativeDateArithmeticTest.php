@@ -128,6 +128,11 @@ class RelativeDateArithmeticTest extends TestCase
             'new \DateTime(sprintf(\'%1$s minutes\', $n));',
             'strtotime(\'+1 \' . $unit);',
             'strtotime(\'+\' . \'hour\');',
+            'new \DateTime(sprintf(\'%+d seconds\', $n));',
+            'new \DateTime(sprintf(\'%-d seconds\', $n));',
+            'new \DateTime(sprintf("%\'05d seconds", $n));',
+            'strtotime(\'+\' . $n . \' \' . $unit);',
+            'strtotime("+$n " . $unit);',
         ];
         foreach ($relative as $code) {
             $this->assertNotEmpty($this->findRelativeDateArithmetic('<?php ' . $code), $code);
@@ -209,11 +214,12 @@ class RelativeDateArithmeticTest extends TestCase
         $units = '(sec|second|msec|millisecond|usec|microsecond|min|minute|hour|day|weekday|week|fortnight|month|year)s?\b';
         // a number may be a sprintf placeholder ('%s +%d seconds', '%s seconds')
         // or come from outside the literal ($ttl . ' seconds', "$ttl seconds"):
-        // now + N. A leading sign counts only when a number and a space follow
-        // ('+1 ' . $unit), not as a bare separator ($y . '-' . $m . '-01') or
+        // now + N. A leading sign counts when a number and a space follow
+        // ('+1 ' . $unit), or alone for '+' ('+' . $n . ' ' . $unit), but not
+        // a bare '-', which is a date separator ($y . '-' . $m . '-01'), nor
         // a UTC offset (' +0200').
-        $number = '(\b\d+|%[\d$.]*[dsuf])';
-        $relative = '/^\s*[+-]\s*' . $number . '\s|\bnow\s*[+-]|\b(tomorrow|yesterday|next|last|ago)\b'
+        $number = '(\b\d+|%[-+ 0\'\d$.]*[dsuf])';
+        $relative = '/^\s*[+-]\s*' . $number . '\s|^\s*\+\s*$|\bnow\s*[+-]|\b(tomorrow|yesterday|next|last|ago)\b'
             . '|' . $number . '\s*' . $units
             . '|^\s*[+-]?\s*' . $units . '/i';
 
