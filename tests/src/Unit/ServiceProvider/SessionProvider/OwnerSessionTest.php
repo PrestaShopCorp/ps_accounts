@@ -36,7 +36,11 @@ class OwnerSessionTest extends TestCase
             $config = require $this->module->getLocalPath() . 'config.' . $env . '.php';
 
             $this->assertArrayHasKey('ps_accounts.email_verified_refresh_delay', $config, 'config.' . $env . '.php');
-            $this->assertTrue(is_int($config['ps_accounts.email_verified_refresh_delay']), 'config.' . $env . '.php');
+            $this->assertSame(
+                OwnerSession::DEFAULT_EMAIL_VERIFIED_REFRESH_DELAY,
+                $config['ps_accounts.email_verified_refresh_delay'],
+                'config.' . $env . '.php'
+            );
         }
     }
 
@@ -47,10 +51,11 @@ class OwnerSessionTest extends TestCase
     {
         $session = $this->getOwnerSessionFromContainer(['ps_accounts.email_verified_refresh_delay' => 42]);
 
-        $this->configurationRepository->updateEmailVerifiedRefreshedAt(time() - 41);
+        // margins around 42 s: time() may tick between this line and the session's own time()
+        $this->configurationRepository->updateEmailVerifiedRefreshedAt(time() - 32);
         $this->assertFalse($this->isEmailVerifiedRefreshDue($session));
 
-        $this->configurationRepository->updateEmailVerifiedRefreshedAt(time() - 42);
+        $this->configurationRepository->updateEmailVerifiedRefreshedAt(time() - 52);
         $this->assertTrue($this->isEmailVerifiedRefreshDue($session));
     }
 
@@ -61,10 +66,10 @@ class OwnerSessionTest extends TestCase
     {
         $session = $this->getOwnerSessionFromContainer([], ['ps_accounts.email_verified_refresh_delay']);
 
-        $this->configurationRepository->updateEmailVerifiedRefreshedAt(time() - 299);
+        $this->configurationRepository->updateEmailVerifiedRefreshedAt(time() - 290);
         $this->assertFalse($this->isEmailVerifiedRefreshDue($session));
 
-        $this->configurationRepository->updateEmailVerifiedRefreshedAt(time() - 300);
+        $this->configurationRepository->updateEmailVerifiedRefreshedAt(time() - 310);
         $this->assertTrue($this->isEmailVerifiedRefreshDue($session));
     }
 

@@ -548,12 +548,15 @@ class ConfigurationRepository
     }
 
     /**
-     * @param int $timestamp
+     * @param int|null $timestamp null to forget the date
      *
      * @return void
      */
     public function updateEmailVerifiedRefreshedAt($timestamp)
     {
-        $this->configuration->set(ConfigurationKeys::PS_ACCOUNTS_EMAIL_VERIFIED_REFRESHED_AT, (string) $timestamp);
+        $this->configuration->set(
+            ConfigurationKeys::PS_ACCOUNTS_EMAIL_VERIFIED_REFRESHED_AT,
+            null === $timestamp ? '' : (string) (int) $timestamp
+        );
     }
 }

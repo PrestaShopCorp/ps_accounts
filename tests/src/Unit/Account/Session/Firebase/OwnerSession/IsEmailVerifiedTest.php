@@ -51,12 +51,13 @@ class IsEmailVerifiedTest extends TestCase
         $session = $this->getMockedOwnerSession($pointOfContactUuid, true);
 
         $session->setToken((string) $this->makeUserToken($pointOfContactUuid, '+1 hour', ['email_verified' => false]));
-        $this->configurationRepository->updateEmailVerifiedRefreshedAt(time() - 299);
+        // margins around the 300 s default: time() may tick between this line and the session's own time()
+        $this->configurationRepository->updateEmailVerifiedRefreshedAt(time() - 290);
 
         $this->assertFalse($session->isEmailVerified());
         $this->assertEquals(0, $this->countApiCalls('tokens'));
 
-        $this->configurationRepository->updateEmailVerifiedRefreshedAt(time() - 300);
+        $this->configurationRepository->updateEmailVerifiedRefreshedAt(time() - 310);
 
         $this->assertTrue($session->isEmailVerified());
         $this->assertEquals(1, $this->countApiCalls('tokens'));
@@ -169,6 +170,56 @@ class IsEmailVerifiedTest extends TestCase
         $this->assertFalse($session->isEmailVerified());
 
         $this->assertEquals(2, $this->countApiCalls('tokens'));
+    }
+
+    /**
+     * @test
+     */
+    public function itShouldRefreshOnEveryCallWhenRepositoryCannotStoreTheDate()
+    {
+        $pointOfContactUuid = $this->faker->uuid;
+        $mockedSession = $this->getMockedOwnerSession($pointOfContactUuid, false);
+
+        // as during an upgrade, with a ConfigurationRepository of the previous version already loaded
+        $session = $this->getMockBuilder(Firebase\OwnerSession::class)
+            ->setConstructorArgs([
+                $this->configurationRepository,
+                $this->getMockedShopSession(new Token($this->makeJwtToken(new \DateTimeImmutable()))),
+            ])
+            ->setMethods(['getAccountsService', 'getStatusManager', 'canStoreEmailVerifiedRefreshDate'])
+            ->getMock();
+        $session->method('getAccountsService')->willReturn($mockedSession->getAccountsService());
+        $session->method('getStatusManager')->willReturn($this->mockedStatusManager);
+        $session->method('canStoreEmailVerifiedRefreshDate')->willReturn(false);
+
+        $session->setToken((string) $this->makeUserToken($pointOfContactUuid, '+1 hour', ['email_verified' => false]));
+        $this->configurationRepository->updateEmailVerifiedRefreshedAt(time());
+
+        $this->assertFalse($session->isEmailVerified());
+        $this->resetRuntimeGuards($session);
+        $this->assertFalse($session->isEmailVerified());
+
+        // former behaviour, no error, and the date is neither read nor written
+        $this->assertEquals(2, $this->countApiCalls('tokens'));
+        $this->assertLessThanOrEqual(time(), $this->configurationRepository->getEmailVerifiedRefreshedAt());
+    }
+
+    /**
+     * @test
+     */
+    public function itShouldForgetTheRefreshDateOnCleanup()
+    {
+        $pointOfContactUuid = $this->faker->uuid;
+        $session = $this->getMockedOwnerSession($pointOfContactUuid, false);
+
+        $session->setToken((string) $this->makeUserToken($pointOfContactUuid, '+1 hour', ['email_verified' => false]));
+        $this->assertFalse($session->isEmailVerified());
+        $this->assertNotNull($this->configurationRepository->getEmailVerifiedRefreshedAt());
+
+        // point of contact changed (IdentifyContactHandler, or a stored token of someone else)
+        $session->cleanup();
+
+        $this->assertNull($this->configurationRepository->getEmailVerifiedRefreshedAt());
     }
 
     /**

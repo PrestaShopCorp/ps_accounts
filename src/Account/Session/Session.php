@@ -114,6 +114,8 @@ abstract class Session implements SessionInterface
                 !$jwt->claims()->get('email_verified') &&
                 $this->isEmailVerifiedRefreshDue()
             ) {
+                // not atomic: requests running at the same time when a delay ends may each refresh
+                // (bounded to those requests, the date is then set), rather than every request without it
                 $this->markEmailVerifiedRefresh();
                 $jwt = $this->getValidToken(true)->getJwt();
             }
