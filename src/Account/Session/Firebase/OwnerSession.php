@@ -29,6 +29,14 @@ use PrestaShop\Module\PsAccounts\Repository\ConfigurationRepository;
 class OwnerSession extends FirebaseSession implements SessionInterface
 {
     /**
+     * Default minimum delay in seconds between two refreshes forced to read an unverified email again
+     * (ACC-3755), when the module configuration doesn't set ps_accounts.email_verified_refresh_delay.
+     *
+     * @var int
+     */
+    const DEFAULT_EMAIL_VERIFIED_REFRESH_DELAY = 300;
+
+    /**
      * Per shop (cloud shop id), after a refresh that stored no new user token: time before which accounts-api
      * isn't asked again for one, and the stored token that refresh left in place (not served until then).
      * Kept in memory: it only lasts as long as the PHP process (a request, or a CLI worker), at most a cache lifetime.
@@ -56,18 +64,30 @@ class OwnerSession extends FirebaseSession implements SessionInterface
     protected $tokenExpirationLeeway;
 
     /**
+     * @var int
+     */
+    protected $emailVerifiedRefreshDelay;
+
+    /**
      * @param ConfigurationRepository $configurationRepository
      * @param \PrestaShop\Module\PsAccounts\Account\Session\ShopSession $shopSession
      * @param int $tokenExpirationLeeway tolerance in seconds when checking
      *                                   the local token expiration before deciding to refresh it
+     * @param int|null $emailVerifiedRefreshDelay minimum delay in seconds between two refreshes
+     *                                            forced to read an unverified email again (0: no delay,
+     *                                            null: DEFAULT_EMAIL_VERIFIED_REFRESH_DELAY)
      */
     public function __construct(
         ConfigurationRepository $configurationRepository,
         \PrestaShop\Module\PsAccounts\Account\Session\ShopSession $shopSession,
-        $tokenExpirationLeeway = 0
+        $tokenExpirationLeeway = 0,
+        $emailVerifiedRefreshDelay = null
     ) {
         $this->configurationRepository = $configurationRepository;
         $this->tokenExpirationLeeway = (int) $tokenExpirationLeeway;
+        $this->emailVerifiedRefreshDelay = null === $emailVerifiedRefreshDelay
+            ? self::DEFAULT_EMAIL_VERIFIED_REFRESH_DELAY
+            : (int) $emailVerifiedRefreshDelay;
 
         parent::__construct($shopSession);
     }
@@ -202,6 +222,54 @@ class OwnerSession extends FirebaseSession implements SessionInterface
     }
 
     /**
+     * An unverified email is read again from a new token at most once per delay, per shop
+     * (the configuration is per shop): each refresh calls accounts-api /tokens, which issues two Firebase tokens,
+     * and isEmailVerified() is called on every page by consumer modules (ACC-3755).
+     * The date is kept in configuration, not in memory, to hold across PHP requests; it expires by itself.
+     *
+     * @return bool
+     */
+    protected function isEmailVerifiedRefreshDue()
+    {
+        // no throttle rather than a fatal error (see canStoreEmailVerifiedRefreshDate())
+        if (!$this->canStoreEmailVerifiedRefreshDate()) {
+            return true;
+        }
+
+        $refreshedAt = $this->configurationRepository->getEmailVerifiedRefreshedAt();
+        $now = time();
+
+        // a date in the future: the clock was set back since, don't wait for it to catch up
+        return null === $refreshedAt
+            || $now - $refreshedAt >= $this->emailVerifiedRefreshDelay
+            || $now < $refreshedAt;
+    }
+
+    /**
+     * @return void
+     */
+    protected function markEmailVerifiedRefresh()
+    {
+        if ($this->canStoreEmailVerifiedRefreshDate()) {
+            $this->configurationRepository->updateEmailVerifiedRefreshedAt(time());
+        }
+    }
+
+    /**
+     * During a module upgrade, a ConfigurationRepository loaded earlier in the request from the previous
+     * version's files may lack the methods this class calls (see CLAUDE.md, PS 9 upgrade hazards).
+     *
+     * @return bool
+     */
+    protected function canStoreEmailVerifiedRefreshDate()
+    {
+        /* @phpstan-ignore-next-line always true on this version's files, not on a previous version's */
+        return method_exists($this->configurationRepository, 'getEmailVerifiedRefreshedAt')
+            /* @phpstan-ignore-next-line */
+            && method_exists($this->configurationRepository, 'updateEmailVerifiedRefreshedAt');
+    }
+
+    /**
      * Point of contact, after cleaning up a stored token that belongs to someone else.
      *
      * @return string empty when there is no point of contact
@@ -263,6 +331,11 @@ class OwnerSession extends FirebaseSession implements SessionInterface
     {
         ++self::$tokenWrites;
         $this->configurationRepository->updateUserFirebaseIdAndRefreshToken('', '');
+
+        // the previous point of contact's last forced refresh must not delay the next one's
+        if ($this->canStoreEmailVerifiedRefreshDate()) {
+            $this->configurationRepository->updateEmailVerifiedRefreshedAt(null);
+        }
     }
 
     /**

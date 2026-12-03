@@ -111,8 +111,12 @@ abstract class Session implements SessionInterface
 
             // FIXME : just query sso api and don't refresh token everytime
             if (!$jwt instanceof NullToken &&
-                !$jwt->claims()->get('email_verified')
+                !$jwt->claims()->get('email_verified') &&
+                $this->isEmailVerifiedRefreshDue()
             ) {
+                // not atomic: requests running at the same time when a delay ends may each refresh
+                // (bounded to those requests, the date is then set), rather than every request without it
+                $this->markEmailVerifiedRefresh();
                 $jwt = $this->getValidToken(true)->getJwt();
             }
 
@@ -120,6 +124,26 @@ abstract class Session implements SessionInterface
         } catch (RefreshTokenException $e) {
             return false;
         }
+    }
+
+    /**
+     * Whether an unverified email may be read again from a freshly issued token
+     * (each refresh is a call to the token issuer).
+     *
+     * @return bool
+     */
+    protected function isEmailVerifiedRefreshDue()
+    {
+        return true;
+    }
+
+    /**
+     * Called right before a refresh forced to read an unverified email again, whatever its outcome.
+     *
+     * @return void
+     */
+    protected function markEmailVerifiedRefresh()
+    {
     }
 
     /**
