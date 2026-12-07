@@ -50,6 +50,8 @@ return [
     'ps_accounts.token_audience' => 'https://accounts-api.prestashop.local',
     'ps_accounts.token_validator_leeway' => 900,
     'ps_accounts.token_expiration_leeway' => 60,
+    // minimum delay in seconds between two user token refreshes forced to read an unverified email again (ACC-3755)
+    'ps_accounts.email_verified_refresh_delay' => 300,
 
     'ps_accounts.testimonials_url' => 'https://assets.prestashop3.com/dst/accounts/assets/testimonials.json',
     'ps_accounts.log_level' => 'ERROR',

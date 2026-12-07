@@ -49,7 +49,9 @@ class SessionProvider implements IServiceProvider
             return new Firebase\OwnerSession(
                 $container->get(ConfigurationRepository::class),
                 $container->get(ShopSession::class),
-                $container->getParameter('ps_accounts.token_expiration_leeway', 60)
+                $container->getParameter('ps_accounts.token_expiration_leeway', 60),
+                // null: OwnerSession::DEFAULT_EMAIL_VERIFIED_REFRESH_DELAY
+                $container->getParameter('ps_accounts.email_verified_refresh_delay', null)
             );
         });
         $container->registerProvider(Firebase\ShopSession::class, static function () use ($container) {
